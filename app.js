@@ -1,86 +1,152 @@
 
 import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/esm/chess.js';
 
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+
+import {
+    getAuth,
+    signInAnonymously
+} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+
+import {
+    getDatabase,
+    ref,
+    get,
+    set,
+    onValue,
+    runTransaction
+} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js';
+
+// CONFIGURAÇÃO DO FIREBASE
+
+const firebaseConfig = {
+    apiKey: "AIzaSyAf85TkKmIESoBwSTBSm0Sp9q8qtv7gJN8",
+    authDomain: "xadrez-7c253.firebaseapp.com",
+    databaseURL: "https://xadrez-7c253-default-rtdb.firebaseio.com",
+    projectId: "xadrez-7c253",
+    storageBucket: "xadrez-7c253.firebasestorage.app",
+    messagingSenderId: "597297284643",
+    appId: "1:597297284643:web:215965e166ce69232a9396"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+
 const $ = id => document.getElementById(id);
-const chess = new Chess();
+
+let chess = new Chess();
 
 const glyph = {
-    w: {p:'♙', n:'♘', b:'♗', r:'♖', q:'♕', k:'♔'},
-    b: {p:'♟︎', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚'}
+    w: {
+        p: '♙',
+        n: '♘',
+        b: '♗',
+        r: '♖',
+        q: '♕',
+        k: '♔'
+    },
+    b: {
+        p: '♟︎',
+        n: '♞',
+        b: '♝',
+        r: '♜',
+        q: '♛',
+        k: '♚'
+    }
 };
 
 const names = {
-    p:'peão', n:'cavalo', b:'bispo',
-    r:'torre', q:'dama', k:'rei'
+    p: 'peão',
+    n: 'cavalo',
+    b: 'bispo',
+    r: 'torre',
+    q: 'dama',
+    k: 'rei'
 };
 
-let peer = null;
-let conn = null;
 let color = 'w';
 let orientation = 'w';
 let selected = null;
 let choices = [];
 let ready = false;
 let role = null;
+
 let roomId = '';
-let timeout = null;
-let helloTimer = null;
+let roomRef = null;
+let unsubscribe = null;
+
+let connected = false;
+let busy = false;
+let sending = false;
+let validRoom = false;
+
+let encoded = 'S';
 let deferredInstall = null;
 
 const roomPattern = /^duelo-[0-9a-f]{32}$/;
 
-const status = (message, kind = '') => {
+const uid = () => auth.currentUser?.uid;
+
+function status(message, kind = '') {
     $('status').textContent = message;
     $('dot').className = 'dot ' + kind;
-};
-
-const diagnostics = message => {
-    console.info('[Duelo de xadrez]', message);
-};
-
-function clearTimers() {
-    clearTimeout(timeout);
-    clearInterval(helloTimer);
-    timeout = null;
-    helloTimer = null;
 }
 
-const playerName = c => c === 'w' ? 'Brancas' : 'Pretas';
+const playerName = c =>
+    c === 'w' ? 'Brancas' : 'Pretas';
 
 const canPlay = () =>
     ready &&
-    conn?.open &&
+    connected &&
+    !sending &&
     chess.turn() === color &&
     !chess.isGameOver();
 
+// RENDERIZAÇÃO DO TABULEIRO
+
 function render() {
+
     const files = orientation === 'w'
-        ? 'abcdefgh' : 'hgfedcba';
+        ? 'abcdefgh'
+        : 'hgfedcba';
 
     const ranks = orientation === 'w'
-        ? '87654321' : '12345678';
+        ? '87654321'
+        : '12345678';
 
-    const history = chess.history({verbose: true});
+    const history = chess.history({
+        verbose: true
+    });
+
     const last = history.at(-1);
     const board = $('board');
 
     board.replaceChildren();
 
     for (const [ri, rank] of [...ranks].entries()) {
+
         for (const [fi, file] of [...files].entries()) {
 
             const square = file + rank;
             const piece = chess.get(square);
+
             const btn = document.createElement('button');
 
             const light =
                 (file.charCodeAt(0) - 97 + Number(rank)) % 2 === 0;
 
             btn.type = 'button';
-            btn.className = 'sq ' + (light ? 'light' : 'dark');
+
+            btn.className = 'sq ' +
+                (light ? 'light' : 'dark');
+
             btn.dataset.square = square;
 
-            if (last && (last.from === square || last.to === square)) {
+            if (
+                last &&
+                (last.from === square || last.to === square)
+            ) {
                 btn.classList.add('last');
             }
 
@@ -89,6 +155,7 @@ function render() {
             }
 
             if (choices.some(m => m.to === square)) {
+
                 btn.classList.add('target');
 
                 if (piece) {
@@ -100,37 +167,49 @@ function render() {
                 'aria-label',
                 square + (
                     piece
-                    ? ' ' + names[piece.type] + ' ' + playerName(piece.color)
+                    ? ' ' + names[piece.type] +
+                      ' ' + playerName(piece.color)
                     : ' vazia'
                 )
             );
 
             if (piece) {
+
                 const s = document.createElement('span');
 
                 s.className = 'piece ' +
                     (piece.color === 'w' ? 'white' : 'black');
 
-                s.textContent = glyph[piece.color][piece.type];
+                s.textContent =
+                    glyph[piece.color][piece.type];
 
                 btn.append(s);
             }
 
             if (fi === 0) {
+
                 const s = document.createElement('span');
+
                 s.className = 'coord rank';
                 s.textContent = rank;
+
                 btn.append(s);
             }
 
             if (ri === 7) {
+
                 const s = document.createElement('span');
+
                 s.className = 'coord file';
                 s.textContent = file;
+
                 btn.append(s);
             }
 
-            btn.addEventListener('click', () => choose(square));
+            btn.addEventListener(
+                'click',
+                () => choose(square)
+            );
 
             board.append(btn);
         }
@@ -141,8 +220,11 @@ function render() {
     $('topPlayer').textContent = playerName(top);
     $('topAvatar').textContent = glyph[top].k;
 
-    $('bottomPlayer').textContent = playerName(orientation);
-    $('bottomAvatar').textContent = glyph[orientation].k;
+    $('bottomPlayer').textContent =
+        playerName(orientation);
+
+    $('bottomAvatar').textContent =
+        glyph[orientation].k;
 
     $('topDetail').textContent = role
         ? (top === color ? 'Você' : 'Adversário')
@@ -185,13 +267,13 @@ function render() {
     } else if (chess.isCheck()) {
 
         turn += ' · Xeque';
-
     }
 
     $('turn').textContent = turn;
     $('hint').textContent = hint;
 
     const list = $('history');
+
     list.replaceChildren();
 
     for (let i = 0; i < history.length; i += 2) {
@@ -208,13 +290,17 @@ function render() {
     list.scrollTop = list.scrollHeight;
 }
 
+// SELEÇÃO DAS PEÇAS
+
 function choose(square) {
 
     if (!canPlay()) return;
 
     const piece = chess.get(square);
 
-    const matches = choices.filter(m => m.to === square);
+    const matches = choices.filter(
+        m => m.to === square
+    );
 
     if (matches.length > 1) {
 
@@ -234,7 +320,9 @@ function choose(square) {
             );
 
             b.onclick = () => {
+
                 $('promotion').close();
+
                 play(m);
             };
 
@@ -247,11 +335,16 @@ function choose(square) {
     }
 
     if (matches.length === 1) {
+
         play(matches[0]);
+
         return;
     }
 
-    if (piece?.color === color && selected !== square) {
+    if (
+        piece?.color === color &&
+        selected !== square
+    ) {
 
         selected = square;
 
@@ -264,639 +357,537 @@ function choose(square) {
 
         selected = null;
         choices = [];
-
     }
 
     render();
 }
 
-function play(m) {
+// RECONSTRUÇÃO DO HISTÓRICO
 
-    if (!canPlay()) return;
+function replay(value) {
 
-    const before = chess.fen();
-    const ply = chess.history().length;
+    if (
+        typeof value !== 'string' ||
+        value.length > 5001 ||
+        !/^S(?:[a-h][1-8][a-h][1-8][qrbn-])*$/.test(value)
+    ) {
+        throw Error('Histórico inválido.');
+    }
 
-    const move = {
-        from: m.from,
-        to: m.to,
-        ...(m.promotion ? {promotion: m.promotion} : {})
-    };
+    const game = new Chess();
 
-    try {
+    for (let i = 1; i < value.length; i += 5) {
 
-        chess.move(move);
-
-        conn.send({
-            type: 'move',
-            ply,
-            before,
-            move
-        });
-
-        selected = null;
-        choices = [];
-
-        render();
-
-    } catch {
-
-        if (chess.fen() !== before) {
-            chess.undo();
+        if (game.isGameOver()) {
+            throw Error('Lance após o fim da partida.');
         }
 
-        status('Não foi possível enviar o lance.', 'error');
+        const m = value.slice(i, i + 5);
 
-        render();
+        game.move({
+            from: m.slice(0, 2),
+            to: m.slice(2, 4),
+            ...(m[4] === '-'
+                ? {}
+                : { promotion: m[4] })
+        });
+    }
+
+    return game;
+}
+
+// ESTADO DA CONEXÃO
+
+function updateStatus() {
+
+    if (!role) return;
+
+    if (!connected) {
+
+        status(
+            'Sem conexão com o Firebase. Aguardando reconexão…',
+            'error'
+        );
+
+    } else if (validRoom) {
+
+        status(
+            ready
+                ? 'Partida conectada!'
+                : 'Sala criada. Aguardando adversário…',
+
+            ready ? 'live' : ''
+        );
     }
 }
 
-function stop(message) {
+// ENVIAR JOGADA AO FIREBASE
 
+async function play(m) {
+
+    if (!canPlay()) return;
+
+    if (encoded.length >= 5001) {
+
+        status(
+            'Limite de lances desta sala atingido.',
+            'error'
+        );
+
+        return;
+    }
+
+    const before = encoded;
+
+    const target = ref(
+        db,
+        `rooms/${roomId}/moves`
+    );
+
+    const active = roomId;
+
+    const move =
+        m.from +
+        m.to +
+        (m.promotion || '-');
+
+    try {
+
+        replay(before + move);
+
+    } catch {
+
+        status('Lance inválido.', 'error');
+
+        return;
+    }
+
+    sending = true;
+    selected = null;
+    choices = [];
+
+    render();
+
+    try {
+
+        const result = await runTransaction(
+
+            target,
+
+            current => {
+
+                if (
+                    current !== null &&
+                    current !== before
+                ) {
+                    return;
+                }
+
+                return before + move;
+            },
+
+            {
+                applyLocally: false
+            }
+        );
+
+        if (
+            active === roomId &&
+            !result.committed
+        ) {
+
+            status(
+                'O estado mudou. Tente novamente.',
+                'error'
+            );
+        }
+
+    } catch (e) {
+
+        if (active === roomId) {
+
+            status(
+                'Não foi possível salvar o lance: ' +
+                (e.code || e.message),
+
+                'error'
+            );
+        }
+
+    } finally {
+
+        if (active === roomId) {
+
+            sending = false;
+
+            render();
+        }
+    }
+}
+
+// VALIDAR CÓDIGO DA SALA
+
+function parseRoom(raw) {
+
+    raw = raw.trim();
+
+    if (raw.includes('#')) {
+        raw = raw.slice(raw.lastIndexOf('#') + 1);
+    }
+
+    return roomPattern.test(raw)
+        ? raw
+        : '';
+}
+
+// ENTRAR NA SALA E ESCUTAR JOGADAS
+
+function enterRoom(id, side) {
+
+    roomId = id;
+
+    roomRef = ref(db, `rooms/${id}`);
+
+    role = side === 'w'
+        ? 'host'
+        : 'guest';
+
+    color = side;
+    orientation = side;
+
+    validRoom = false;
     ready = false;
+    encoded = 'S';
 
-    clearTimers();
+    chess = new Chess();
+
+    $('lobby').hidden = true;
+    $('exit').hidden = false;
+
+    $('invitePanel').hidden = side !== 'w';
+
+    $('roomCode').textContent = id;
+
+    $('copy').textContent = 'Copiar convite';
+
+    location.hash = id;
+
+    status('Sincronizando partida…');
+
+    render();
+
+    unsubscribe = onValue(
+
+        roomRef,
+
+        snapshot => {
+
+            if (roomId !== id) return;
+
+            try {
+
+                const room = snapshot.val();
+
+                if (
+                    !room ||
+                    (side === 'w' ? room.white : room.black)
+                    !== uid()
+                ) {
+
+                    throw Error('Sala indisponível.');
+                }
+
+                if (
+                    !validRoom ||
+                    room.moves !== encoded
+                ) {
+
+                    if (
+                        validRoom &&
+                        !room.moves.startsWith(encoded)
+                    ) {
+
+                        throw Error('Histórico alterado.');
+                    }
+
+                    chess = replay(room.moves);
+
+                    encoded = room.moves;
+
+                    selected = null;
+                    choices = [];
+
+                    if ($('promotion').open) {
+                        $('promotion').close();
+                    }
+                }
+
+                validRoom = true;
+
+                ready = !!room.black;
+
+                if (ready) {
+                    $('invitePanel').hidden = true;
+                }
+
+                updateStatus();
+
+                render();
+
+            } catch (e) {
+
+                validRoom = false;
+                ready = false;
+
+                status(e.message, 'error');
+
+                render();
+            }
+        },
+
+        error => {
+
+            if (roomId === id) {
+
+                validRoom = false;
+                ready = false;
+
+                status(
+                    'Acesso à sala indisponível: ' +
+                    error.code,
+
+                    'error'
+                );
+
+                render();
+            }
+        }
+    );
+}
+
+function setBusy(value) {
+
+    busy = value;
+
+    $('create').disabled = value;
+    $('join').disabled = value;
+}
+
+// CRIAR PARTIDA
+
+$('create').onclick = async () => {
+
+    if (busy || role || !uid()) return;
+
+    setBusy(true);
+
+    status('Criando sala…');
+
+    try {
+
+        const id = 'duelo-' + Array.from(
+
+            crypto.getRandomValues(
+                new Uint8Array(16)
+            ),
+
+            v => v.toString(16).padStart(2, '0')
+
+        ).join('');
+
+        await set(
+
+            ref(db, `rooms/${id}`),
+
+            {
+                white: uid(),
+                moves: 'S'
+            }
+        );
+
+        enterRoom(id, 'w');
+
+    } catch (e) {
+
+        status(
+            'Falha ao criar sala: ' +
+            (e.code || e.message),
+
+            'error'
+        );
+
+    } finally {
+
+        setBusy(false);
+    }
+};
+
+// SEGUNDO JOGADOR
+
+$('joinForm').onsubmit = async e => {
+
+    e.preventDefault();
+
+    if (busy || role || !uid()) return;
+
+    const id = parseRoom($('room').value);
+
+    if (!id) {
+
+        status('Convite inválido.', 'error');
+
+        return;
+    }
+
+    setBusy(true);
+
+    status('Entrando na sala…');
+
+    try {
+
+        const target = ref(db, `rooms/${id}`);
+
+        const room = (await get(target)).val();
+
+        if (!room) {
+
+            throw Error('Sala não encontrada.');
+        }
+
+        if (room.white === uid()) {
+
+            enterRoom(id, 'w');
+
+        } else if (room.black === uid()) {
+
+            enterRoom(id, 'b');
+
+        } else if (!room.black) {
+
+            await set(
+                ref(db, `rooms/${id}/black`),
+                uid()
+            );
+
+            enterRoom(id, 'b');
+
+        } else {
+
+            throw Error('Sala ocupada.');
+        }
+
+    } catch (e) {
+
+        status(
+            'Não foi possível entrar: ' +
+            (e.code || e.message),
+
+            'error'
+        );
+
+    } finally {
+
+        setBusy(false);
+    }
+};
+
+// COPIAR CONVITE
+
+$('copy').onclick = async () => {
+
+    const url = new URL(location.href);
+
+    url.hash = roomId;
+
+    try {
+
+        await navigator.clipboard.writeText(url.href);
+
+        $('copy').textContent = 'Convite copiado!';
+
+    } catch {
+
+        $('roomCode').textContent = url.href;
+    }
+};
+
+// GIRAR TABULEIRO
+
+$('flip').onclick = () => {
+
+    orientation = orientation === 'w'
+        ? 'b'
+        : 'w';
+
+    render();
+};
+
+// SAIR DA SALA
+
+$('exit').onclick = () => {
+
+    unsubscribe?.();
+
+    unsubscribe = null;
+    roomRef = null;
+    roomId = '';
+
+    role = null;
+    validRoom = false;
+    ready = false;
+    sending = false;
+
+    color = 'w';
+    orientation = 'w';
 
     selected = null;
     choices = [];
+
+    encoded = 'S';
+
+    chess = new Chess();
 
     if ($('promotion').open) {
         $('promotion').close();
     }
 
-    status(message, 'error');
-
-    render();
-}
-
-function connectionFailure(message) {
-
-    diagnostics(message);
-
-    stop(message);
-
-    const old = conn;
-    const oldPeer = peer;
-
-    conn = null;
-    peer = null;
-    role = null;
-    roomId = '';
-
-    old?.close();
-    oldPeer?.destroy();
-
-    chess.reset();
-
-    color = 'w';
-    orientation = 'w';
+    history.replaceState(
+        null,
+        '',
+        location.pathname + location.search
+    );
 
     $('lobby').hidden = false;
     $('invitePanel').hidden = true;
     $('exit').hidden = true;
 
-    render();
-}
-
-function bind(c) {
-
-    conn = c;
-
-    function opened() {
-
-        if (conn !== c) return;
-
-        diagnostics('Canal de dados aberto.');
-
-        status('Canal aberto. Confirmando partida…');
-
-        if (role === 'guest') {
-
-            const hello = () => {
-
-                if (conn === c && c.open && !ready) {
-
-                    try {
-                        c.send({type: 'hello'});
-                    } catch {
-                        connectionFailure(
-                            'Não foi possível confirmar a partida.'
-                        );
-                    }
-                }
-            };
-
-            clearInterval(helloTimer);
-
-            helloTimer = setInterval(hello, 1000);
-
-            hello();
-        }
-    }
-
-    c.on('data', msg => {
-
-        if (
-            conn !== c ||
-            !msg ||
-            typeof msg !== 'object'
-        ) return;
-
-        if (msg.type === 'hello' && role === 'host') {
-
-            if (!c.open) return;
-
-            try {
-                c.send({type: 'start'});
-            } catch {
-                connectionFailure('Falha ao confirmar a partida.');
-                return;
-            }
-
-            if (!ready) {
-
-                ready = true;
-
-                clearTimers();
-
-                status(
-                    'Adversário conectado. Partida iniciada!',
-                    'live'
-                );
-
-                render();
-            }
-
-            return;
-        }
-
-        if (
-            msg.type === 'start' &&
-            role === 'guest' &&
-            !ready
-        ) {
-
-            ready = true;
-
-            clearTimers();
-
-            status(
-                'Conectado! Você joga com as pretas.',
-                'live'
-            );
-
-            render();
-
-            return;
-        }
-
-        if (
-            msg.type !== 'move' ||
-            !ready ||
-            chess.isGameOver() ||
-            chess.turn() === color
-        ) return;
-
-        if (
-            msg.ply !== chess.history().length ||
-            msg.before !== chess.fen()
-        ) {
-
-            stop('Partida dessincronizada. Crie uma nova sala.');
-
-            c.close();
-
-            return;
-        }
-
-        const m = msg.move;
-
-        if (
-            !m ||
-            typeof m.from !== 'string' ||
-            typeof m.to !== 'string' ||
-            !(/^[a-h][1-8]$/).test(m.from) ||
-            !(/^[a-h][1-8]$/).test(m.to) ||
-            !(
-                m.promotion === undefined ||
-                ['q', 'r', 'b', 'n'].includes(m.promotion)
-            )
-        ) return;
-
-        try {
-
-            chess.move({
-                from: m.from,
-                to: m.to,
-                ...(m.promotion ? {promotion: m.promotion} : {})
-            });
-
-            selected = null;
-            choices = [];
-
-            render();
-
-        } catch {
-
-            stop('Lance inválido recebido. Partida interrompida.');
-
-            c.close();
-        }
-    });
-
-    c.on('open', opened);
-
-    c.on('close', () => {
-
-        if (conn === c) {
-
-            connectionFailure(
-                'Canal encerrado. Entre novamente ou crie outra sala.'
-            );
-        }
-    });
-
-    c.on('error', e => {
-
-        if (conn === c) {
-
-            connectionFailure(
-                'Falha no canal de dados (' +
-                (e?.type || 'webrtc') + ').'
-            );
-        }
-    });
-
-    if (c.open) opened();
-}
-
-
-const responsePanel = document.createElement('form');
-
-responsePanel.id = 'manualResponse';
-responsePanel.className = 'panel';
-responsePanel.hidden = true;
-
-responsePanel.innerHTML = `
-    <label for="answerCode">
-        Resposta do segundo jogador
-    </label>
-
-    <textarea id="answerCode" rows="4" required
-        style="width:100%;margin:10px 0"
-        placeholder="Cole aqui o código de resposta">
-    </textarea>
-
-    <button type="submit">Confirmar conexão</button>
-`;
-
-$('invitePanel').after(responsePanel);
-
-$('room').maxLength = 100000;
-$('room').placeholder = 'Cole o convite recebido';
-$('join').textContent = 'Gerar resposta';
-
-$('roomCode').style.overflowWrap = 'anywhere';
-$('roomCode').style.maxHeight = '100px';
-$('roomCode').style.overflow = 'auto';
-
-function readCode(raw, type) {
-
-    const value = JSON.parse(raw.trim());
-
-    if (
-        value?.type !== type ||
-        typeof value.sdp !== 'string' ||
-        value.sdp.length > 60000 ||
-        !/^m=application /m.test(value.sdp) ||
-        /^m=(audio|video) /m.test(value.sdp)
-    ) {
-        throw new Error('Código de conexão inválido.');
-    }
-
-    return {
-        type: value.type,
-        sdp: value.sdp
-    };
-}
-
-function waitICE(pc) {
-
-    return new Promise((resolve, reject) => {
-
-        if (pc.iceGatheringState === 'complete') {
-            resolve();
-            return;
-        }
-
-        const finish = () => {
-
-            if (pc.iceGatheringState !== 'complete') return;
-
-            clearTimeout(timer);
-
-            pc.removeEventListener(
-                'icegatheringstatechange', finish
-            );
-
-            resolve();
-        };
-
-        const timer = setTimeout(() => {
-
-            pc.removeEventListener(
-                'icegatheringstatechange', finish
-            );
-
-            reject(new Error(
-                'Não foi possível preparar a conexão local.'
-            ));
-
-        }, 15000);
-
-        pc.addEventListener(
-            'icegatheringstatechange', finish
-        );
-    });
-}
-
-function attachChannel(dc) {
-
-    const adapter = {
-
-        get open() {
-            return dc.readyState === 'open';
-        },
-
-        send(msg) {
-            dc.send(JSON.stringify(msg));
-        },
-
-        close() {
-            dc.close();
-        },
-
-        on(event, fn) {
-
-            if (event === 'data') {
-
-                dc.addEventListener('message', e => {
-
-                    if (
-                        typeof e.data !== 'string' ||
-                        e.data.length > 4096
-                    ) return;
-
-                    let msg;
-
-                    try {
-                        msg = JSON.parse(e.data);
-                    } catch {
-                        return;
-                    }
-
-                    fn(msg);
-                });
-
-            } else {
-
-                dc.addEventListener(event, fn);
-            }
-        }
-    };
-
-    bind(adapter);
-
-    dc.addEventListener('open', () => {
-
-        responsePanel.hidden = true;
-        $('invitePanel').hidden = true;
-    });
-}
-
-async function init(mode, offer) {
-
-    if (role) return;
-
-    let pc;
-
-    try {
-
-        pc = new RTCPeerConnection({
-            iceServers: []
-        });
-
-        peer = {
-
-            pc,
-
-            destroy() {
-                responsePanel.hidden = true;
-                pc.close();
-            }
-        };
-
-        role = mode;
-
-        color = mode === 'host' ? 'w' : 'b';
-        orientation = color;
-
-        $('lobby').hidden = true;
-        $('exit').hidden = false;
-
-        render();
-
-        status('Preparando conexão direta…');
-
-        pc.addEventListener(
-            'connectionstatechange', () => {
-
-                if (peer?.pc !== pc) return;
-
-                if (pc.connectionState === 'failed') {
-
-                    connectionFailure(
-                        'Conexão direta falhou. Confira o Wi-Fi e gere novos códigos.'
-                    );
-                }
-            }
-        );
-
-        if (mode === 'host') {
-
-            attachChannel(
-                pc.createDataChannel('xadrez', {
-                    ordered: true
-                })
-            );
-
-            await pc.setLocalDescription(
-                await pc.createOffer()
-            );
-
-        } else {
-
-            pc.addEventListener('datachannel', e => {
-
-                if (e.channel.label === 'xadrez' && !conn) {
-                    attachChannel(e.channel);
-                } else {
-                    e.channel.close();
-                }
-            });
-
-            await pc.setRemoteDescription(offer);
-
-            await pc.setLocalDescription(
-                await pc.createAnswer()
-            );
-        }
-
-        await waitICE(pc);
-
-        if (peer?.pc !== pc) return;
-
-        roomId = JSON.stringify(
-            pc.localDescription.toJSON()
-        );
-
-        $('roomCode').textContent = roomId;
-        $('invitePanel').hidden = false;
-
-        $('copy').textContent = mode === 'host'
-            ? 'Copiar convite'
-            : 'Copiar resposta';
-
-        responsePanel.hidden = mode !== 'host';
-
-        status(
-            mode === 'host'
-            ? 'Envie o convite e cole a resposta recebida.'
-            : 'Envie sua resposta ao primeiro jogador e aguarde.'
-        );
-
-    } catch (e) {
-
-        if (pc && peer?.pc !== pc) return;
-
-        connectionFailure(
-            e.message || 'Não foi possível iniciar a conexão.'
-        );
-    }
-}
-
-$('create').onclick = () => init('host');
-
-$('joinForm').onsubmit = e => {
-
-    e.preventDefault();
-
-    try {
-
-        init(
-            'guest',
-            readCode($('room').value, 'offer')
-        );
-
-    } catch {
-
-        status(
-            'Convite inválido. Cole o código completo.',
-            'error'
-        );
-    }
-};
-
-responsePanel.onsubmit = async e => {
-
-    e.preventDefault();
-
-    const pc = peer?.pc;
-
-    if (
-        role !== 'host' ||
-        !pc ||
-        pc.signalingState !== 'have-local-offer'
-    ) return;
-
-    try {
-
-        await pc.setRemoteDescription(
-            readCode($('answerCode').value, 'answer')
-        );
-
-        if (peer?.pc !== pc || ready) return;
-
-        responsePanel.hidden = true;
-
-        status('Resposta recebida. Conectando jogadores…');
-
-        timeout = setTimeout(() => {
-
-            if (peer?.pc === pc && !ready) {
-
-                connectionFailure(
-                    'Não foi possível estabelecer conexão direta.'
-                );
-            }
-
-        }, 45000);
-
-    } catch {
-
-        status(
-            'Resposta inválida ou incompatível.',
-            'error'
-        );
-    }
-};
-
-$('copy').onclick = async () => {
-
-    try {
-
-        await navigator.clipboard.writeText(roomId);
-
-        $('copy').textContent = 'Código copiado!';
-
-    } catch {
-
-        status(
-            'Selecione e copie o código exibido no painel.'
-        );
-    }
-};
-
-
-$('flip').onclick = () => {
-
-    orientation = orientation === 'w' ? 'b' : 'w';
+    $('room').value = '';
+
+    status(
+        'Pronto. Crie outra partida ou entre com um convite.'
+    );
 
     render();
-};
-
-$('exit').onclick = () => {
-
-    conn?.close();
-    peer?.destroy();
-
-    location.hash = '';
-
-    location.reload();
 };
 
 $('cancelPromotion').onclick = () => {
+
     $('promotion').close();
 };
 
-window.addEventListener('beforeinstallprompt', e => {
+// INSTALAÇÃO DO PWA
 
-    e.preventDefault();
+window.addEventListener(
+    'beforeinstallprompt',
+    e => {
 
-    deferredInstall = e;
+        e.preventDefault();
 
-    $('install').hidden = false;
-});
+        deferredInstall = e;
+
+        $('install').hidden = false;
+    }
+);
 
 $('install').onclick = async () => {
 
@@ -914,12 +905,68 @@ if ('serviceWorker' in navigator) {
 
     navigator.serviceWorker
         .register('./sw.js')
-        .catch(() => {});
+        .catch(console.warn);
 }
 
-$('create').disabled = false;
-$('join').disabled = false;
+// VERIFICAR CONVITE
 
-status('Pronto para uma partida por conexão direta.');
+const invited = parseRoom(location.hash);
+
+if (invited) {
+
+    $('room').value = invited;
+}
 
 render();
+
+// AUTENTICAÇÃO ANÔNIMA
+
+async function boot() {
+
+    try {
+
+        await auth.authStateReady();
+
+        if (!auth.currentUser) {
+
+            await signInAnonymously(auth);
+        }
+
+        onValue(
+
+            ref(db, '.info/connected'),
+
+            snapshot => {
+
+                connected = snapshot.val() === true;
+
+                updateStatus();
+
+                render();
+            }
+        );
+
+        setBusy(false);
+
+        status(
+
+            invited
+            ? 'Convite recebido. Toque em Entrar.'
+            : 'Pronto. Crie uma partida ou entre com um convite.'
+        );
+
+    } catch (e) {
+
+        status(
+
+            'Falha na autenticação: ' +
+            (e.code || e.message),
+
+            'error'
+        );
+
+        console.error(e);
+    }
+}
+
+boot();
