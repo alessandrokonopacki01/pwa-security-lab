@@ -530,237 +530,343 @@ function bind(c) {
     if (c.open) opened();
 }
 
-function init(mode, id) {
 
-    if (role) return;
+const responsePanel = document.createElement('form');
 
-    if (typeof window.Peer !== 'function') {
+responsePanel.id = 'manualResponse';
+responsePanel.className = 'panel';
+responsePanel.hidden = true;
 
-        status(
-            'Biblioteca de conexão indisponível. Verifique a internet e recarregue.',
-            'error'
-        );
+responsePanel.innerHTML = `
+    <label for="answerCode">
+        Resposta do segundo jogador
+    </label>
 
-        return;
+    <textarea id="answerCode" rows="4" required
+        style="width:100%;margin:10px 0"
+        placeholder="Cole aqui o código de resposta">
+    </textarea>
+
+    <button type="submit">Confirmar conexão</button>
+`;
+
+$('invitePanel').after(responsePanel);
+
+$('room').maxLength = 100000;
+$('room').placeholder = 'Cole o convite recebido';
+$('join').textContent = 'Gerar resposta';
+
+$('roomCode').style.overflowWrap = 'anywhere';
+$('roomCode').style.maxHeight = '100px';
+$('roomCode').style.overflow = 'auto';
+
+function readCode(raw, type) {
+
+    const value = JSON.parse(raw.trim());
+
+    if (
+        value?.type !== type ||
+        typeof value.sdp !== 'string' ||
+        value.sdp.length > 60000 ||
+        !/^m=application /m.test(value.sdp) ||
+        /^m=(audio|video) /m.test(value.sdp)
+    ) {
+        throw new Error('Código de conexão inválido.');
     }
 
-    role = mode;
-    roomId = id;
+    return {
+        type: value.type,
+        sdp: value.sdp
+    };
+}
 
-    color = mode === 'host' ? 'w' : 'b';
-    orientation = color;
+function waitICE(pc) {
 
-    $('lobby').hidden = true;
-    $('exit').hidden = false;
+    return new Promise((resolve, reject) => {
 
-    render();
-
-    status('Conectando ao serviço de salas…');
-
-    try {
-
-        peer = mode === 'host'
-            ? new window.Peer(id, {debug: 1})
-            : new window.Peer({debug: 1});
-
-    } catch {
-
-        connectionFailure(
-            'Não foi possível iniciar o serviço de salas.'
-        );
-
-        return;
-    }
-
-    const p = peer;
-
-    timeout = setTimeout(() => {
-
-        if (peer === p) {
-
-            connectionFailure(
-                'Servidor de salas não respondeu. Verifique a conexão à internet.'
-            );
-        }
-
-    }, 20000);
-
-    p.on('open', () => {
-
-        if (peer !== p) return;
-
-        clearTimers();
-
-        diagnostics('Servidor de salas conectado.');
-
-        if (mode === 'host') {
-
-            $('invitePanel').hidden = false;
-
-            $('roomCode').textContent = id;
-
-            status('Sala criada. Aguardando seu adversário…');
-
-        } else {
-
-            status(
-                'Servidor conectado. Abrindo canal com o adversário…'
-            );
-
-            timeout = setTimeout(() => {
-
-                if (peer === p && !ready) {
-
-                    connectionFailure(
-                        'Tempo esgotado na conexão WebRTC ou confirmação da partida. Mantenha os dois aparelhos abertos.'
-                    );
-                }
-
-            }, 45000);
-
-            try {
-
-                bind(p.connect(id, {
-                    reliable: true,
-                    serialization: 'json'
-                }));
-
-            } catch {
-
-                connectionFailure(
-                    'Não foi possível abrir o canal de dados.'
-                );
-            }
-        }
-    });
-
-    p.on('connection', c => {
-
-        if (peer !== p || mode !== 'host' || conn) {
-            c.close();
+        if (pc.iceGatheringState === 'complete') {
+            resolve();
             return;
         }
 
-        status('Adversário encontrado. Abrindo canal de dados…');
+        const finish = () => {
 
-        clearTimers();
+            if (pc.iceGatheringState !== 'complete') return;
 
-        timeout = setTimeout(() => {
+            clearTimeout(timer);
 
-            if (peer === p && !ready) {
+            pc.removeEventListener(
+                'icegatheringstatechange', finish
+            );
 
-                connectionFailure(
-                    'Adversário encontrado, mas o canal WebRTC não foi confirmado.'
-                );
+            resolve();
+        };
+
+        const timer = setTimeout(() => {
+
+            pc.removeEventListener(
+                'icegatheringstatechange', finish
+            );
+
+            reject(new Error(
+                'Não foi possível preparar a conexão local.'
+            ));
+
+        }, 15000);
+
+        pc.addEventListener(
+            'icegatheringstatechange', finish
+        );
+    });
+}
+
+function attachChannel(dc) {
+
+    const adapter = {
+
+        get open() {
+            return dc.readyState === 'open';
+        },
+
+        send(msg) {
+            dc.send(JSON.stringify(msg));
+        },
+
+        close() {
+            dc.close();
+        },
+
+        on(event, fn) {
+
+            if (event === 'data') {
+
+                dc.addEventListener('message', e => {
+
+                    if (
+                        typeof e.data !== 'string' ||
+                        e.data.length > 4096
+                    ) return;
+
+                    let msg;
+
+                    try {
+                        msg = JSON.parse(e.data);
+                    } catch {
+                        return;
+                    }
+
+                    fn(msg);
+                });
+
+            } else {
+
+                dc.addEventListener(event, fn);
             }
-
-        }, 45000);
-
-        bind(c);
-    });
-
-    p.on('error', e => {
-
-        if (peer !== p) return;
-
-        const type = e?.type || 'erro';
-
-        diagnostics('Erro PeerJS: ' + type);
-
-        if (!ready) {
-
-            connectionFailure(
-                type === 'peer-unavailable'
-                ? 'Sala não encontrada. Confira o convite e mantenha o criador online.'
-                : 'Falha no serviço de salas ou WebRTC (' + type + ').'
-            );
         }
-    });
+    };
 
-    p.on('disconnected', () => {
+    bind(adapter);
 
-        if (peer === p && !ready) {
+    dc.addEventListener('open', () => {
 
-            connectionFailure(
-                'Serviço de salas desconectado. Tente novamente.'
-            );
-        }
+        responsePanel.hidden = true;
+        $('invitePanel').hidden = true;
     });
 }
 
-function parseRoom(raw) {
+async function init(mode, offer) {
 
-    raw = raw.trim();
+    if (role) return;
 
-    if (raw.startsWith('#')) {
+    let pc;
 
-        raw = raw.slice(1);
+    try {
 
-    } else if (raw.includes('#')) {
+        pc = new RTCPeerConnection({
+            iceServers: []
+        });
 
-        try {
-            raw = new URL(raw).hash.slice(1);
-        } catch {
-            return '';
+        peer = {
+
+            pc,
+
+            destroy() {
+                responsePanel.hidden = true;
+                pc.close();
+            }
+        };
+
+        role = mode;
+
+        color = mode === 'host' ? 'w' : 'b';
+        orientation = color;
+
+        $('lobby').hidden = true;
+        $('exit').hidden = false;
+
+        render();
+
+        status('Preparando conexão direta…');
+
+        pc.addEventListener(
+            'connectionstatechange', () => {
+
+                if (peer?.pc !== pc) return;
+
+                if (pc.connectionState === 'failed') {
+
+                    connectionFailure(
+                        'Conexão direta falhou. Confira o Wi-Fi e gere novos códigos.'
+                    );
+                }
+            }
+        );
+
+        if (mode === 'host') {
+
+            attachChannel(
+                pc.createDataChannel('xadrez', {
+                    ordered: true
+                })
+            );
+
+            await pc.setLocalDescription(
+                await pc.createOffer()
+            );
+
+        } else {
+
+            pc.addEventListener('datachannel', e => {
+
+                if (e.channel.label === 'xadrez' && !conn) {
+                    attachChannel(e.channel);
+                } else {
+                    e.channel.close();
+                }
+            });
+
+            await pc.setRemoteDescription(offer);
+
+            await pc.setLocalDescription(
+                await pc.createAnswer()
+            );
         }
+
+        await waitICE(pc);
+
+        if (peer?.pc !== pc) return;
+
+        roomId = JSON.stringify(
+            pc.localDescription.toJSON()
+        );
+
+        $('roomCode').textContent = roomId;
+        $('invitePanel').hidden = false;
+
+        $('copy').textContent = mode === 'host'
+            ? 'Copiar convite'
+            : 'Copiar resposta';
+
+        responsePanel.hidden = mode !== 'host';
+
+        status(
+            mode === 'host'
+            ? 'Envie o convite e cole a resposta recebida.'
+            : 'Envie sua resposta ao primeiro jogador e aguarde.'
+        );
+
+    } catch (e) {
+
+        if (pc && peer?.pc !== pc) return;
+
+        connectionFailure(
+            e.message || 'Não foi possível iniciar a conexão.'
+        );
     }
-
-    return roomPattern.test(raw) ? raw : '';
 }
 
-$('create').onclick = () => {
-
-    const a = new Uint8Array(16);
-
-    crypto.getRandomValues(a);
-
-    init(
-        'host',
-        'duelo-' + Array.from(
-            a,
-            x => x.toString(16).padStart(2, '0')
-        ).join('')
-    );
-};
+$('create').onclick = () => init('host');
 
 $('joinForm').onsubmit = e => {
 
     e.preventDefault();
 
-    const id = parseRoom($('room').value);
+    try {
 
-    if (!id) {
-
-        status(
-            'Código de sala inválido. Cole o convite completo.',
-            'error'
+        init(
+            'guest',
+            readCode($('room').value, 'offer')
         );
 
-        return;
-    }
+    } catch {
 
-    init('guest', id);
+        status(
+            'Convite inválido. Cole o código completo.',
+            'error'
+        );
+    }
+};
+
+responsePanel.onsubmit = async e => {
+
+    e.preventDefault();
+
+    const pc = peer?.pc;
+
+    if (
+        role !== 'host' ||
+        !pc ||
+        pc.signalingState !== 'have-local-offer'
+    ) return;
+
+    try {
+
+        await pc.setRemoteDescription(
+            readCode($('answerCode').value, 'answer')
+        );
+
+        if (peer?.pc !== pc || ready) return;
+
+        responsePanel.hidden = true;
+
+        status('Resposta recebida. Conectando jogadores…');
+
+        timeout = setTimeout(() => {
+
+            if (peer?.pc === pc && !ready) {
+
+                connectionFailure(
+                    'Não foi possível estabelecer conexão direta.'
+                );
+            }
+
+        }, 45000);
+
+    } catch {
+
+        status(
+            'Resposta inválida ou incompatível.',
+            'error'
+        );
+    }
 };
 
 $('copy').onclick = async () => {
 
-    const url = new URL(location.href);
-
-    url.hash = roomId;
-
     try {
 
-        await navigator.clipboard.writeText(url.href);
+        await navigator.clipboard.writeText(roomId);
 
-        $('copy').textContent = 'Convite copiado!';
+        $('copy').textContent = 'Código copiado!';
 
     } catch {
 
-        $('roomCode').textContent = url.href;
-
-        status('Copie o link exibido no painel.');
+        status(
+            'Selecione e copie o código exibido no painel.'
+        );
     }
 };
+
 
 $('flip').onclick = () => {
 
@@ -811,19 +917,9 @@ if ('serviceWorker' in navigator) {
         .catch(() => {});
 }
 
-const invited = parseRoom(location.hash.slice(1));
-
-if (invited) {
-    $('room').value = invited;
-}
-
 $('create').disabled = false;
 $('join').disabled = false;
 
-status(
-    invited
-    ? 'Convite recebido. Toque em Entrar.'
-    : 'Pronto. Crie uma partida ou entre com um convite.'
-);
+status('Pronto para uma partida por conexão direta.');
 
 render();

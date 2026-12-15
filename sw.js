@@ -1,5 +1,5 @@
 
-const CACHE = 'duelo-v2';
+const CACHE = 'duelo-v3';
 
 const ASSETS = [
     './',
