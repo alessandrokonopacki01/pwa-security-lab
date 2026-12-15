@@ -6,36 +6,42 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'unsafe-inline';
-      style-src 'unsafe-inline'; img-src blob:;
-      media-src blob:; connect-src 'none';">
+content="default-src 'none'; script-src 'unsafe-inline';
+style-src 'unsafe-inline'; img-src blob:;
+media-src blob:; connect-src 'none';">
 
 <title>Laboratório PWA</title>
 
 <style>
 body {
-    font-family: Arial, sans-serif;
     background: #101820;
     color: white;
-    padding: 20px;
+    font-family: Arial, sans-serif;
     max-width: 600px;
     margin: auto;
+    padding: 20px;
 }
 
 .card {
     background: #1e293b;
     padding: 20px;
-    border-radius: 12px;
     margin-bottom: 15px;
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+}
+
+input, button {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px;
+    margin: 6px 0;
+    border-radius: 8px;
 }
 
 button {
     background: #16a34a;
     color: white;
     border: none;
-    padding: 14px;
-    border-radius: 8px;
-    width: 100%;
     cursor: pointer;
 }
 
@@ -48,35 +54,48 @@ img, audio {
 span {
     color: #4ade80;
 }
-
-input {
-    max-width: 100%;
-}
 </style>
 </head>
 
 <body>
 
 <h1>Laboratório PWA</h1>
+<p>Teste local. Nenhum dado é enviado ao servidor.</p>
 
-<p>Ambiente educacional. Nenhum dado é enviado ao servidor.</p>
+<div class="card">
+    <h2>Informações do dispositivo</h2>
+
+    <p>Navegador: <span id="browser"></span></p>
+    <p>Sistema: <span id="system"></span></p>
+    <p>Resolução: <span id="resolution"></span></p>
+    <p>Idioma: <span id="language"></span></p>
+</div>
 
 <div class="card">
     <h2>📍 Localização</h2>
 
-    <p>Latitude: <span id="latitude">---</span></p>
-    <p>Longitude: <span id="longitude">---</span></p>
+    <p>Insira suas coordenadas reais.</p>
 
-    <button onclick="localizacao()">
-        Simular localização
+    <input id="latitude" type="number"
+           step="any" placeholder="Latitude">
+
+    <input id="longitude" type="number"
+           step="any" placeholder="Longitude">
+
+    <button onclick="mostrarLocalizacao()">
+        Exibir coordenadas
     </button>
+
+    <p id="coordenadas"></p>
 </div>
 
 <div class="card">
-    <h2>📷 Imagem</h2>
+    <h2>📷 Câmera</h2>
 
-    <input type="file" accept="image/*"
-           onchange="imagem(this)">
+    <input type="file"
+           accept="image/*"
+           capture="environment"
+           onchange="visualizar(this, 'foto')">
 
     <img id="foto" hidden>
 </div>
@@ -84,28 +103,60 @@ input {
 <div class="card">
     <h2>🎙️ Áudio</h2>
 
-    <input type="file" accept="audio/*"
-           onchange="audio(this)">
+    <input type="file"
+           accept="audio/*"
+           capture
+           onchange="visualizar(this, 'gravacao')">
 
     <audio id="gravacao" controls hidden></audio>
 </div>
 
+<button onclick="location.reload()">
+    Limpar dados
+</button>
+
 <script>
 
-function localizacao() {
-    document.getElementById("latitude").textContent =
-        "-25.000000 (simulação)";
+const $ = id => document.getElementById(id);
 
-    document.getElementById("longitude").textContent =
-        "-50.000000 (simulação)";
+$("browser").textContent = navigator.userAgent;
+
+$("system").textContent =
+    navigator.userAgentData?.platform ||
+    navigator.platform;
+
+$("resolution").textContent =
+    screen.width + " × " + screen.height;
+
+$("language").textContent = navigator.language;
+
+function mostrarLocalizacao() {
+
+    const lat = $("latitude").value;
+    const lng = $("longitude").value;
+
+    if (
+        !lat || !lng ||
+        Math.abs(Number(lat)) > 90 ||
+        Math.abs(Number(lng)) > 180
+    ) {
+        $("coordenadas").textContent =
+            "Coordenadas inválidas.";
+        return;
+    }
+
+    $("coordenadas").textContent =
+        "Latitude: " + lat +
+        " | Longitude: " + lng;
 }
 
-function mostrarArquivo(input, id) {
+function visualizar(input, id) {
 
-    const elemento = document.getElementById(id);
     const arquivo = input.files[0];
 
     if (!arquivo) return;
+
+    const elemento = $(id);
 
     if (elemento.src.startsWith("blob:")) {
         URL.revokeObjectURL(elemento.src);
@@ -113,14 +164,6 @@ function mostrarArquivo(input, id) {
 
     elemento.src = URL.createObjectURL(arquivo);
     elemento.hidden = false;
-}
-
-function imagem(input) {
-    mostrarArquivo(input, "foto");
-}
-
-function audio(input) {
-    mostrarArquivo(input, "gravacao");
 }
 
 </script>
