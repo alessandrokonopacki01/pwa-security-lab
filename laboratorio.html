@@ -1,0 +1,127 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laboratório PWA</title>
+
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        background: #101820;
+        color: white;
+        padding: 20px;
+        max-width: 600px;
+        margin: auto;
+    }
+
+    .item {
+        background: #1e293b;
+        padding: 16px;
+        border-radius: 10px;
+        margin-bottom: 12px;
+        overflow-wrap: anywhere;
+    }
+
+    span {
+        color: #4ade80;
+    }
+
+    button {
+        background: #16a34a;
+        color: white;
+        border: none;
+        padding: 14px;
+        border-radius: 8px;
+        width: 100%;
+        cursor: pointer;
+    }
+</style>
+</head>
+
+<body>
+
+<h1>Laboratório PWA</h1>
+<p>Diagnóstico local do seu dispositivo.</p>
+
+<div class="item">
+    Navegador: <span id="browser"></span>
+</div>
+
+<div class="item">
+    Sistema: <span id="system"></span>
+</div>
+
+<div class="item">
+    Resolução: <span id="screen"></span>
+</div>
+
+<div class="item">
+    Idioma: <span id="language"></span>
+</div>
+
+<div class="item">
+    Permissão GPS: <span id="gps"></span>
+</div>
+
+<div class="item">
+    Permissão da câmera: <span id="camera"></span>
+</div>
+
+<div class="item">
+    Permissão do microfone: <span id="microphone"></span>
+</div>
+
+<button onclick="verificar()">
+    Atualizar informações
+</button>
+
+<script>
+
+const $ = id => document.getElementById(id);
+
+async function permissao(nome, id) {
+
+    try {
+        const resultado = await navigator.permissions.query({
+            name: nome
+        });
+
+        const estados = {
+            granted: "Autorizado",
+            denied: "Negado",
+            prompt: "Não solicitado"
+        };
+
+        $(id).textContent = estados[resultado.state];
+
+    } catch {
+        $(id).textContent = "Consulta não suportada";
+    }
+}
+
+async function verificar() {
+
+    $("browser").textContent = navigator.userAgent;
+
+    $("system").textContent =
+        navigator.userAgentData?.platform ||
+        navigator.platform;
+
+    $("screen").textContent =
+        screen.width + " × " + screen.height;
+
+    $("language").textContent = navigator.language;
+
+    await permissao("geolocation", "gps");
+    await permissao("camera", "camera");
+    await permissao("microphone", "microphone");
+}
+
+verificar();
+
+</script>
+
+</body>
+</html>
