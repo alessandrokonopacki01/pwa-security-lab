@@ -4,122 +4,124 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline';
+      style-src 'unsafe-inline'; img-src blob:;
+      media-src blob:; connect-src 'none';">
+
 <title>Laboratório PWA</title>
 
 <style>
-    body {
-        font-family: Arial, sans-serif;
-        background: #101820;
-        color: white;
-        padding: 20px;
-        max-width: 600px;
-        margin: auto;
-    }
+body {
+    font-family: Arial, sans-serif;
+    background: #101820;
+    color: white;
+    padding: 20px;
+    max-width: 600px;
+    margin: auto;
+}
 
-    .item {
-        background: #1e293b;
-        padding: 16px;
-        border-radius: 10px;
-        margin-bottom: 12px;
-        overflow-wrap: anywhere;
-    }
+.card {
+    background: #1e293b;
+    padding: 20px;
+    border-radius: 12px;
+    margin-bottom: 15px;
+}
 
-    span {
-        color: #4ade80;
-    }
+button {
+    background: #16a34a;
+    color: white;
+    border: none;
+    padding: 14px;
+    border-radius: 8px;
+    width: 100%;
+    cursor: pointer;
+}
 
-    button {
-        background: #16a34a;
-        color: white;
-        border: none;
-        padding: 14px;
-        border-radius: 8px;
-        width: 100%;
-        cursor: pointer;
-    }
+img, audio {
+    width: 100%;
+    margin-top: 15px;
+    border-radius: 8px;
+}
+
+span {
+    color: #4ade80;
+}
+
+input {
+    max-width: 100%;
+}
 </style>
 </head>
 
 <body>
 
 <h1>Laboratório PWA</h1>
-<p>Diagnóstico local do seu dispositivo.</p>
 
-<div class="item">
-    Navegador: <span id="browser"></span>
+<p>Ambiente educacional. Nenhum dado é enviado ao servidor.</p>
+
+<div class="card">
+    <h2>📍 Localização</h2>
+
+    <p>Latitude: <span id="latitude">---</span></p>
+    <p>Longitude: <span id="longitude">---</span></p>
+
+    <button onclick="localizacao()">
+        Simular localização
+    </button>
 </div>
 
-<div class="item">
-    Sistema: <span id="system"></span>
+<div class="card">
+    <h2>📷 Imagem</h2>
+
+    <input type="file" accept="image/*"
+           onchange="imagem(this)">
+
+    <img id="foto" hidden>
 </div>
 
-<div class="item">
-    Resolução: <span id="screen"></span>
-</div>
+<div class="card">
+    <h2>🎙️ Áudio</h2>
 
-<div class="item">
-    Idioma: <span id="language"></span>
-</div>
+    <input type="file" accept="audio/*"
+           onchange="audio(this)">
 
-<div class="item">
-    Permissão GPS: <span id="gps"></span>
+    <audio id="gravacao" controls hidden></audio>
 </div>
-
-<div class="item">
-    Permissão da câmera: <span id="camera"></span>
-</div>
-
-<div class="item">
-    Permissão do microfone: <span id="microphone"></span>
-</div>
-
-<button onclick="verificar()">
-    Atualizar informações
-</button>
 
 <script>
 
-const $ = id => document.getElementById(id);
+function localizacao() {
+    document.getElementById("latitude").textContent =
+        "-25.000000 (simulação)";
 
-async function permissao(nome, id) {
+    document.getElementById("longitude").textContent =
+        "-50.000000 (simulação)";
+}
 
-    try {
-        const resultado = await navigator.permissions.query({
-            name: nome
-        });
+function mostrarArquivo(input, id) {
 
-        const estados = {
-            granted: "Autorizado",
-            denied: "Negado",
-            prompt: "Não solicitado"
-        };
+    const elemento = document.getElementById(id);
+    const arquivo = input.files[0];
 
-        $(id).textContent = estados[resultado.state];
+    if (!arquivo) return;
 
-    } catch {
-        $(id).textContent = "Consulta não suportada";
+    if (elemento.src.startsWith("blob:")) {
+        URL.revokeObjectURL(elemento.src);
     }
+
+    elemento.src = URL.createObjectURL(arquivo);
+    elemento.hidden = false;
 }
 
-async function verificar() {
-
-    $("browser").textContent = navigator.userAgent;
-
-    $("system").textContent =
-        navigator.userAgentData?.platform ||
-        navigator.platform;
-
-    $("screen").textContent =
-        screen.width + " × " + screen.height;
-
-    $("language").textContent = navigator.language;
-
-    await permissao("geolocation", "gps");
-    await permissao("camera", "camera");
-    await permissao("microphone", "microphone");
+function imagem(input) {
+    mostrarArquivo(input, "foto");
 }
 
-verificar();
+function audio(input) {
+    mostrarArquivo(input, "gravacao");
+}
 
 </script>
 
