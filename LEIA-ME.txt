@@ -1,0 +1,12 @@
+DUELO DE XADREZ — instalação
+
+1. Crie um repositório no GitHub e envie os arquivos desta pasta para a raiz.
+2. Settings > Pages > Deploy from a branch > main / (root) > Save.
+3. Abra o endereço HTTPS fornecido pelo GitHub Pages. Não abra index.html como file://.
+4. Em um aparelho, toque Criar partida e Copiar convite. Envie ao outro jogador.
+5. No outro aparelho, abra o convite e toque Entrar. Brancas iniciam.
+6. Para instalar, use Instalar app (quando aparecer) ou o menu do navegador. No iPhone, Safari > Compartilhar > Adicionar à Tela de Início.
+
+O jogo usa chess.js 1.4.0 para validar lances e PeerJS 1.5.5 para conectar os dois navegadores. Dependências são carregadas via jsDelivr; PeerJS Cloud é o serviço externo de sinalização. Não é necessário Firebase nem conta no jogo. Ambos precisam de internet; algumas redes com NAT/firewalls restritivos podem impedir WebRTC e exigir infraestrutura TURN. Não há reconexão automática nem persistência de partida; se perder a conexão, crie outra sala. A instalação PWA não permite jogar online sem internet. O cache local guarda somente os arquivos estáticos próprios; as dependências externas exigem conexão. Não há câmera, microfone, localização, coleta de dados pessoais ou painel de monitoramento.
+
+A biblioteca chess.js considera empate por repetição tripla e 50 lances automaticamente, em vez de exigir reivindicação formal. Não há relógio, matchmaking ou classificação. Não foi testada uma partida real entre dois celulares neste ambiente.

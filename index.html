@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#17231e">
+    <meta name="description" content="Xadrez online para dois amigos, com salas por convite.">
+    <title>Xadrez • Duelo</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="icon" href="icon-192.png">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <main>
+        <header>
+            <div class="brand"><span class="logo">♞</span>
+                <div><span class="eyebrow">CLUBE DIGITAL</span>
+                    <h1>Duelo de xadrez</h1>
+                </div>
+            </div><button id="install" class="secondary" hidden>Instalar app</button>
+        </header>
+        <section class="lobby" id="lobby">
+            <div><span class="eyebrow">PARTIDAS ENTRE AMIGOS</span>
+                <h2>Seu próximo movimento começa aqui.</h2>
+                <p>Crie uma sala e envie o convite. Seu amigo joga com as pretas, de outro celular ou computador.</p>
+            </div>
+            <div class="actions"><button id="create" disabled>Criar partida</button>
+                <form id="joinForm"><label for="room">Código da sala</label>
+                    <div class="join"><input id="room" placeholder="Cole o código ou link" autocomplete="off"
+                            maxlength="2048" required><button class="secondary" id="join" disabled>Entrar</button></div>
+                </form>
+            </div>
+        </section>
+        <section id="invitePanel" class="panel" hidden>
+            <div><span class="eyebrow">CONVITE DA PARTIDA</span>
+                <p id="roomCode" class="roomcode"></p>
+            </div><button id="copy" class="secondary">Copiar convite</button>
+        </section>
+        <div class="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span
+                id="status">Carregando o jogo…</span></div>
+        <section class="game">
+            <div class="board-area">
+                <div class="player"><span class="avatar" id="topAvatar">♚</span>
+                    <div><strong id="topPlayer">Pretas</strong><small id="topDetail">Adversário</small></div>
+                </div>
+                <div id="board" class="board" role="group" aria-label="Tabuleiro de xadrez"></div>
+                <div class="player"><span class="avatar" id="bottomAvatar">♔</span>
+                    <div><strong id="bottomPlayer">Brancas</strong><small id="bottomDetail">Você</small></div>
+                </div>
+            </div>
+            <aside class="panel sidebar"><span class="eyebrow">PARTIDA</span>
+                <h2 id="turn">Brancas começam</h2>
+                <p id="hint">Crie uma sala ou entre em uma partida para começar.</p>
+                <div class="moves">
+                    <h3>Histórico de lances</h3>
+                    <ol id="history"></ol>
+                </div><button id="flip" class="secondary">Girar tabuleiro</button><button id="exit" class="secondary"
+                    hidden>Sair da sala</button>
+                <p class="privacy">A partida troca apenas mensagens necessárias ao jogo. Não solicita câmera, microfone
+                    ou localização.</p>
+            </aside>
+        </section>
+        <footer>DUelo de xadrez · Dois jogadores · Sem cadastro</footer>
+    </main>
+    <dialog id="promotion">
+        <h2>Promover peão</h2>
+        <p>Escolha a nova peça.</p>
+        <div id="promotionOptions" class="promotion-options"></div><button id="cancelPromotion"
+            class="secondary">Cancelar</button>
+    </dialog>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+    <script type="module" src="app.js"></script>
+</body>
+
+</html>
